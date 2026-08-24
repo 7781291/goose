@@ -66,6 +66,7 @@ fun GooseTheme(
     MaterialTheme(
         colorScheme = colorScheme,
         typography = GooseTypography,
+        shapes = GooseShapes,
         content = content
     )
 }
