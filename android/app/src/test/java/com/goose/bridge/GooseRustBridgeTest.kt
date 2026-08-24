@@ -139,21 +139,21 @@ class GooseRustBridgeTest {
 
     @Test
     fun `buildRequestJson produces correct schema field`() {
-        val json = GooseRustBridge.buildRequestJson("testMethod", JSONObject(), "req-1")
+        val json = BridgeProtocol.buildRequestJson("testMethod", JSONObject(), "req-1")
         val parsed = JSONObject(json)
         assertEquals("goose.bridge.request.v1", parsed.getString("schema"))
     }
 
     @Test
     fun `buildRequestJson includes request_id`() {
-        val json = GooseRustBridge.buildRequestJson("testMethod", JSONObject(), "req-42")
+        val json = BridgeProtocol.buildRequestJson("testMethod", JSONObject(), "req-42")
         val parsed = JSONObject(json)
         assertEquals("req-42", parsed.getString("request_id"))
     }
 
     @Test
     fun `buildRequestJson includes method name`() {
-        val json = GooseRustBridge.buildRequestJson("getVersion", JSONObject(), "req-1")
+        val json = BridgeProtocol.buildRequestJson("getVersion", JSONObject(), "req-1")
         val parsed = JSONObject(json)
         assertEquals("getVersion", parsed.getString("method"))
     }
@@ -164,7 +164,7 @@ class GooseRustBridgeTest {
             put("key", "value")
             put("count", 42)
         }
-        val json = GooseRustBridge.buildRequestJson("doSomething", args, "req-1")
+        val json = BridgeProtocol.buildRequestJson("doSomething", args, "req-1")
         val parsed = JSONObject(json)
         val parsedArgs = parsed.getJSONObject("args")
         assertEquals("value", parsedArgs.getString("key"))
@@ -173,7 +173,7 @@ class GooseRustBridgeTest {
 
     @Test
     fun `buildRequestJson with empty args produces empty args object`() {
-        val json = GooseRustBridge.buildRequestJson("ping", JSONObject(), "req-1")
+        val json = BridgeProtocol.buildRequestJson("ping", JSONObject(), "req-1")
         val parsed = JSONObject(json)
         val parsedArgs = parsed.getJSONObject("args")
         assertEquals(0, parsedArgs.length())
@@ -181,7 +181,7 @@ class GooseRustBridgeTest {
 
     @Test
     fun `buildRequestJson contains exactly four top-level keys`() {
-        val json = GooseRustBridge.buildRequestJson("m", JSONObject(), "r")
+        val json = BridgeProtocol.buildRequestJson("m", JSONObject(), "r")
         val parsed = JSONObject(json)
         assertEquals(4, parsed.length())
         assertTrue(parsed.has("schema"))
@@ -201,7 +201,7 @@ class GooseRustBridgeTest {
             })
         }.toString()
 
-        val parsed = GooseRustBridge.parseResponse(responseJson)
+        val parsed = BridgeProtocol.parseResponse(responseJson)
         assertTrue(parsed.ok)
         assertNotNull(parsed.result)
         assertEquals("1.2.3", parsed.result!!.getString("version"))
@@ -218,7 +218,7 @@ class GooseRustBridgeTest {
         }.toString()
 
         val ex = assertThrows<GooseRustBridgeException.MethodFailed> {
-            GooseRustBridge.parseResponse(responseJson)
+            BridgeProtocol.parseResponse(responseJson)
         }
         assertEquals("method not found", ex.message)
     }
@@ -230,7 +230,7 @@ class GooseRustBridgeTest {
         }.toString()
 
         val ex = assertThrows<GooseRustBridgeException.MethodFailed> {
-            GooseRustBridge.parseResponse(responseJson)
+            BridgeProtocol.parseResponse(responseJson)
         }
         assertEquals("Rust bridge method failed", ex.message)
     }
@@ -238,14 +238,14 @@ class GooseRustBridgeTest {
     @Test
     fun `parseResponse with malformed JSON throws MalformedResponse`() {
         assertThrows<GooseRustBridgeException.MalformedResponse> {
-            GooseRustBridge.parseResponse("not valid json {{{")
+            BridgeProtocol.parseResponse("not valid json {{{")
         }
     }
 
     @Test
     fun `parseResponse with empty string throws MalformedResponse`() {
         assertThrows<GooseRustBridgeException.MalformedResponse> {
-            GooseRustBridge.parseResponse("")
+            BridgeProtocol.parseResponse("")
         }
     }
 
@@ -260,7 +260,7 @@ class GooseRustBridgeTest {
             })
         }.toString()
 
-        val parsed = GooseRustBridge.parseResponse(
+        val parsed = BridgeProtocol.parseResponse(
             responseJson,
             requestEncodeMicros = 10,
             ffiRoundTripMicros = 500,
@@ -282,7 +282,7 @@ class GooseRustBridgeTest {
             put("result", JSONObject())
         }.toString()
 
-        val parsed = GooseRustBridge.parseResponse(responseJson)
+        val parsed = BridgeProtocol.parseResponse(responseJson)
         assertNull(parsed.timing)
     }
 
@@ -297,7 +297,7 @@ class GooseRustBridgeTest {
             })
         }.toString()
 
-        val parsed = GooseRustBridge.parseResponse(responseJson)
+        val parsed = BridgeProtocol.parseResponse(responseJson)
         assertNull(parsed.timing)
     }
 
@@ -312,7 +312,7 @@ class GooseRustBridgeTest {
             })
         }.toString()
 
-        val parsed = GooseRustBridge.parseResponse(responseJson)
+        val parsed = BridgeProtocol.parseResponse(responseJson)
         assertNull(parsed.timing)
     }
 
@@ -322,7 +322,7 @@ class GooseRustBridgeTest {
             put("ok", true)
         }.toString()
 
-        val parsed = GooseRustBridge.parseResponse(responseJson)
+        val parsed = BridgeProtocol.parseResponse(responseJson)
         assertTrue(parsed.ok)
         assertNotNull(parsed.result)
         assertEquals(0, parsed.result!!.length())
