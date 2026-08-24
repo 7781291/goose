@@ -1,8 +1,50 @@
 package com.goose.data
 
+import com.goose.bridge.GooseRustBridge
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
-class GooseRepository(private val dao: GooseDao) {
+class GooseRepository(
+    private val dao: GooseDao,
+    private val bridge: GooseRustBridge = GooseRustBridge
+) {
+    // --- Bridge queries with Room cache pattern ---
+
+    suspend fun refreshDailyMetricsFromBridge(date: String) = withContext(Dispatchers.IO) {
+        try {
+            val args = JSONObject().put("date", date)
+            val result = bridge.request("get_daily_metrics", args)
+            val metric = DailyMetricSummary(
+                date = date,
+                recoveryScore = result.optDouble("recovery_score").takeIf { !it.isNaN() },
+                strainScore = result.optDouble("strain_score").takeIf { !it.isNaN() },
+                hrvRmssd = result.optDouble("hrv_rmssd").takeIf { !it.isNaN() },
+                restingHeartRate = result.optDouble("resting_heart_rate").takeIf { !it.isNaN() },
+                sleepPerformance = result.optDouble("sleep_performance").takeIf { !it.isNaN() },
+                sleepDurationMs = result.optLong("sleep_duration_ms").takeIf { it != 0L },
+                respiratoryRate = result.optDouble("respiratory_rate").takeIf { !it.isNaN() },
+                spo2 = result.optDouble("spo2").takeIf { !it.isNaN() },
+                skinTempC = result.optDouble("skin_temp_c").takeIf { !it.isNaN() }
+            )
+            dao.upsertDailyMetric(metric)
+        } catch (_: Exception) {
+            // Bridge not available (stub .so) or method not implemented yet
+        }
+    }
+
+    suspend fun queryBridge(method: String, args: JSONObject = JSONObject()): JSONObject? =
+        withContext(Dispatchers.IO) {
+            try {
+                bridge.request(method, args)
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+    // --- Room DAO observables (UI layer reads from cache) ---
+
     // Daily metrics
     fun observeAllDailyMetrics(): Flow<List<DailyMetricSummary>> = dao.observeAllDailyMetrics()
     fun observeDailyMetric(date: String): Flow<DailyMetricSummary?> = dao.observeDailyMetric(date)
