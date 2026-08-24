@@ -28,7 +28,11 @@ import com.goose.ui.theme.GooseStrainBlue
 @Composable
 fun HomeScreen(viewModel: AppViewModel) {
     val rustVersion by viewModel.rustCoreVersion.collectAsStateWithLifecycle()
+    HomeScreenContent(rustVersion = rustVersion)
+}
 
+@Composable
+fun HomeScreenContent(rustVersion: String?) {
     Column(
         modifier = Modifier
             .fillMaxSize()

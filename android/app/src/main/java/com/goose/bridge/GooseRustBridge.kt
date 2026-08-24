@@ -21,6 +21,16 @@ data class GooseRustBridgeTiming(
         get() = requestEncodeMicroseconds + ffiRoundTripMicroseconds + responseDecodeMicroseconds
 }
 
+/**
+ * Result of parsing a bridge JSON response envelope.
+ */
+data class ParsedResponse(
+    val ok: Boolean,
+    val result: JSONObject?,
+    val errorMessage: String?,
+    val timing: GooseRustBridgeTiming?
+)
+
 object GooseRustBridge {
     private val counter = AtomicInteger(0)
     var lastTiming: GooseRustBridgeTiming? = null
@@ -36,6 +46,68 @@ object GooseRustBridge {
     private external fun nativeCoreVersionJson(): String?
 
     /**
+     * Build the JSON request envelope sent to the Rust bridge.
+     * Pure function -- no JNI, no side effects, safe to call from JVM unit tests.
+     */
+    @JvmStatic
+    internal fun buildRequestJson(
+        method: String,
+        args: JSONObject,
+        requestId: String
+    ): String {
+        val payload = JSONObject().apply {
+            put("schema", "goose.bridge.request.v1")
+            put("request_id", requestId)
+            put("method", method)
+            put("args", args)
+        }
+        return payload.toString()
+    }
+
+    /**
+     * Parse a Rust bridge JSON response envelope into a [ParsedResponse].
+     * Pure function -- no JNI, no side effects, safe to call from JVM unit tests.
+     *
+     * @param responseJson raw JSON string from the bridge
+     * @param requestEncodeMicros encode-phase timing (pass 0 when not measuring)
+     * @param ffiRoundTripMicros FFI-phase timing (pass 0 when not measuring)
+     * @param responseDecodeMicros decode-phase timing (pass 0 when not measuring)
+     * @throws GooseRustBridgeException.MalformedResponse if [responseJson] is not valid JSON
+     * @throws GooseRustBridgeException.MethodFailed if the response has ok=false
+     */
+    @JvmStatic
+    @Throws(GooseRustBridgeException::class)
+    internal fun parseResponse(
+        responseJson: String,
+        requestEncodeMicros: Long = 0,
+        ffiRoundTripMicros: Long = 0,
+        responseDecodeMicros: Long = 0
+    ): ParsedResponse {
+        val response = try {
+            JSONObject(responseJson)
+        } catch (e: Exception) {
+            throw GooseRustBridgeException.MalformedResponse()
+        }
+
+        val ok = response.optBoolean("ok", false)
+        val timing = extractTiming(response, requestEncodeMicros, ffiRoundTripMicros, responseDecodeMicros)
+
+        if (!ok) {
+            val error = response.optJSONObject("error")
+            val message = error?.optString("message") ?: "Rust bridge method failed"
+            throw GooseRustBridgeException.MethodFailed(message)
+        }
+
+        val result = response.optJSONObject("result") ?: JSONObject()
+        return ParsedResponse(
+            ok = true,
+            result = result,
+            errorMessage = null,
+            timing = timing
+        )
+    }
+
+    /**
      * Call a Rust bridge method with the standard JSON envelope protocol.
      * Mirrors the iOS GooseRustBridge.request() method exactly.
      */
@@ -46,13 +118,7 @@ object GooseRustBridge {
 
         // Build request envelope
         val encodeStart = System.nanoTime()
-        val payload = JSONObject().apply {
-            put("schema", "goose.bridge.request.v1")
-            put("request_id", requestId)
-            put("method", method)
-            put("args", args)
-        }
-        val requestJson = payload.toString()
+        val requestJson = buildRequestJson(method, args, requestId)
         val requestEncodeMicros = (System.nanoTime() - encodeStart) / 1000
 
         // FFI call
@@ -63,25 +129,19 @@ object GooseRustBridge {
 
         // Decode response
         val decodeStart = System.nanoTime()
-        val response = try {
-            JSONObject(responseJson)
-        } catch (e: Exception) {
-            throw GooseRustBridgeException.MalformedResponse()
-        }
-
-        val ok = response.optBoolean("ok", false)
+        val parsed = parseResponse(responseJson, requestEncodeMicros, ffiRoundTripMicros, 0)
         val responseDecodeMicros = (System.nanoTime() - decodeStart) / 1000
 
-        // Extract timing
-        lastTiming = extractTiming(response, requestEncodeMicros, ffiRoundTripMicros, responseDecodeMicros)
+        // Re-extract timing with accurate decode measurement
+        lastTiming = parsed.timing?.copy(responseDecodeMicroseconds = responseDecodeMicros)
+            ?: extractTiming(
+                JSONObject(responseJson),
+                requestEncodeMicros,
+                ffiRoundTripMicros,
+                responseDecodeMicros
+            )
 
-        if (!ok) {
-            val error = response.optJSONObject("error")
-            val message = error?.optString("message") ?: "Rust bridge method failed"
-            throw GooseRustBridgeException.MethodFailed(message)
-        }
-
-        return response.optJSONObject("result") ?: JSONObject()
+        return parsed.result ?: JSONObject()
     }
 
     /**
